@@ -1,0 +1,21 @@
+*.iml
+.gradle/
+.idea/
+# local.properties 通常不提交；本项目的便携 SDK 配置由本机生成。
+local.properties
+/build/
+/app/build/
+/outputs/
+captures/
+.externalNativeBuild/
+.cxx/
+work/
+.kotlin/
+browse/
+.superpowers/
+新建 文本文档.txt
+# Gitee does not accept individual files larger than 50 MB. Keep the local
+# Kokoro weights on disk; restore them from the pinned upstream source when
+# building from a source-only clone.
+/app/src/main/assets/voices/kokoro/model.onnx
+/app/src/main/assets/voices/kokoro/voices.bin

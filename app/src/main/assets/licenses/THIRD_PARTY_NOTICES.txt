@@ -1,0 +1,31 @@
+声阅内置中文声音
+
+当前朗读模型：Kokoro-82M-v1.1-zh，24 kHz。
+https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
+ONNX 导出与配套 voices.bin / tokens / 中文词典：
+https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_1
+固定版本：914313412b607d95400bcd12446233fbd1248801
+以上来源标注 Apache-2.0，完整许可见 KOKORO-APACHE-2.0.txt。
+应用开放 100 个中文音色（55 女、45 男），对应原模型 sid 3–102。
+年龄、御姐/少女等听感没有上游官方分类，允许用户自行记录个人标签。
+本应用直接使用 ONNX Runtime，不引入 sherpa、eSpeak、Python 或第三方拼音引擎。
+
+以下 AISHELL3 文件保留作旧版回归验证，非当前默认合成模型：
+
+模型：icefall AISHELL3 low VITS，174 个说话人，8000 Hz。
+权重作者配套仓：csukuangfj/icefall-tts-aishell3-vits-low-2024-04-06
+https://huggingface.co/csukuangfj/icefall-tts-aishell3-vits-low-2024-04-06
+模型及配套词典来源仓标注 Apache License 2.0。
+原始 AISHELL-3 数据：https://www.openslr.org/93/，标注 Apache License 2.0。
+完整许可随应用附于 assets/licenses/Apache-2.0.txt。
+
+推理运行库：Microsoft ONNX Runtime Android 1.25.1。
+https://github.com/microsoft/onnxruntime
+Copyright (c) Microsoft Corporation. All rights reserved.
+MIT License，完整许可见 assets/licenses/ONNX-Runtime-LICENSE.txt。
+上游第三方声明见 assets/licenses/ONNX-Runtime-ThirdPartyNotices.txt。
+
+本版本直接使用 ONNX Runtime 和 Kotlin 文本前端，不包含 sherpa-onnx AAR、eSpeak NG、piper_phonemize 或 rule.far。
+词典按模型作者仓中的配套文件分发；不主张对原模型、声音或词典拥有独占权。
+普通数字与日期、多音词使用本地简化前端；复杂多音字可能读错，暂未收录的汉字会明确提示切换引擎。英文采用字母拼读，不是英语自然语音。
+内置声音完全在设备上合成，不联网，不上传正文；所选其他系统 TTS 的联网行为由该引擎决定。

@@ -1,0 +1,15 @@
+{
+  "model": "Kokoro-82M-v1.1-zh",
+  "upstream": "https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh",
+  "export_repository": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_1",
+  "export_revision": "914313412b607d95400bcd12446233fbd1248801",
+  "sample_rate": 24000,
+  "model_speakers": 103,
+  "exposed_speakers": 100,
+  "sid_mapping": "app index 0..99 -> model sid 3..102",
+  "license": "Apache-2.0",
+  "runtime": "ONNX Runtime Android 1.25.1 MIT",
+  "frontend": "local Kotlin Chinese lexicon; simplified number normalization; Latin spelling",
+  "not_bundled": ["espeak-ng", "sherpa-onnx", "Python", "FST"],
+  "network_required": false
+}

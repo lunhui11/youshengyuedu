@@ -1,0 +1,14 @@
+{
+  "model": "icefall-tts-aishell3-vits-low-2024-04-06",
+  "speakers": 174,
+  "sample_rate": 8000,
+  "model_sha256": "5511d651b7840c0a93a6bbfd4afd070a2c7f39ca1ec3ff2ecd73191519bbb852",
+  "license": "Apache-2.0 (upstream model card)",
+  "repository": "https://huggingface.co/csukuangfj/icefall-tts-aishell3-vits-low-2024-04-06",
+  "archive": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-icefall-zh-aishell3.tar.bz2",
+  "dataset": "https://www.openslr.org/93/",
+  "runtime": "com.microsoft.onnxruntime:onnxruntime-android:1.23.2",
+  "bundled_files": ["model.onnx", "tokens.txt", "lexicon.txt", "speakers.txt"],
+  "frontend": "project Kotlin dictionary frontend; no upstream FST runtime",
+  "network_required": false
+}
