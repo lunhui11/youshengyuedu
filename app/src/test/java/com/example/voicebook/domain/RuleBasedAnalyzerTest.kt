@@ -5,6 +5,13 @@ import org.junit.Test
 
 class RuleBasedAnalyzerTest {
     private val analyzer=RuleBasedAnalyzer()
+    @Test fun narrationTrimsWhitespaceAndPreservesBoundariesAndIndices() {
+        val result = analyzer.analyze("  雨停了！？\r\n\n　天亮了  “走吧。”\t 林黛玉说道。\n　尾声  ")
+        assertEquals(listOf("雨停了！", "？", "天亮了", "走吧。", "林黛玉说道。", "尾声"), result.segments.map { it.text })
+        assertEquals(result.segments.indices.toList(), result.segments.map { it.index })
+        assertEquals(SegmentType.DIALOGUE, result.segments[3].type)
+        assertEquals("林黛玉", result.segments[3].speaker)
+    }
     @Test fun genderContextDoesNotCrossParagraphs() {
         val p=analyzer.analyze("她是姐姐。\n\n“你好。”张明说道。").characters.single()
         assertEquals(Gender.UNKNOWN,p.gender)

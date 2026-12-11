@@ -2,7 +2,6 @@ package com.example.voicebook.domain
 
 class RuleBasedAnalyzer : NovelAnalyzer {
     private val quote = Regex("[“\"]([^”\"]+)[”\"]")
-    private val narrationBoundary = Regex("(?<=[。！？!?\\n])")
     private val cueAfter = Regex("^(?:，|,)?\\s*([\\p{L}]{1,8}?)(低声说|笑道|说道|说|问|喊|答|叫|道)")
     private val cueBefore = Regex("([\\p{L}]{1,8}?)(低声说|笑道|说道|说|问|喊|答|叫|道)[：:]?\\s*$")
     private val invalid = setOf("他", "她", "我", "你", "有人", "大家", "男人", "女人")
@@ -14,26 +13,39 @@ class RuleBasedAnalyzer : NovelAnalyzer {
         val evidence = linkedMapOf<String, MutableSet<String>>()
         var cursor = 0
         quote.findAll(text).forEach { m ->
-            addNarration(pieces, text.substring(cursor, m.range.first))
+            addNarration(pieces, text, cursor, m.range.first)
             val before = text.substring(maxOf(0, m.range.first - 30), m.range.first)
             val after = text.substring(m.range.last + 1, minOf(text.length, m.range.last + 32))
-            val raw = cueAfter.find(after)?.groupValues?.get(1) ?: cueBefore.find(before)?.groupValues?.get(1)
+            val afterCue = cueAfter.find(after)
+            val raw = afterCue?.groups?.get(1)?.value ?: cueBefore.find(before)?.groups?.get(1)?.value
             val speaker = raw?.trim()?.takeIf { it !in invalid && it.length <= 8 }
-            val ev = when { speaker == null -> "未找到可靠的说话提示"; cueAfter.containsMatchIn(after) -> "对白后出现“${speaker}说/问…”"; else -> "对白前出现“${speaker}说/问…”" }
+            val ev = when { speaker == null -> "未找到可靠的说话提示"; afterCue != null -> "对白后出现“${speaker}说/问…”"; else -> "对白前出现“${speaker}说/问…”" }
             if (speaker != null) evidence.getOrPut(speaker) { linkedSetOf() }.add(ev)
             pieces += TextSegment(pieces.size, m.groupValues[1], SegmentType.DIALOGUE, speaker, if (speaker == null) .25f else .86f, ev)
             cursor = m.range.last + 1
         }
-        addNarration(pieces, text.substring(cursor))
+        addNarration(pieces, text, cursor, text.length)
         val profiles = evidence.map { (name, evs) ->
             overrides[name] ?: inferProfile(name, text, evs)
         } + overrides.filterKeys { it !in evidence }.values
-        return AnalysisResult(pieces.mapIndexed { i, s -> s.copy(index = i) }, profiles.distinctBy { it.name })
+        return AnalysisResult(pieces, profiles.distinctBy { it.name })
     }
 
-    private fun addNarration(out: MutableList<TextSegment>, raw: String) {
-        raw.split(narrationBoundary).map(String::trim).filter(String::isNotEmpty).forEach {
-            out += TextSegment(out.size, it, SegmentType.NARRATION, "旁白", 1f, "引号外文本")
+    private fun addNarration(out: MutableList<TextSegment>, text: String, start: Int, end: Int) {
+        var first = -1
+        var last = -1
+        for (index in start until end) {
+            val char = text[index]
+            if (!char.isWhitespace()) {
+                if (first == -1) first = index
+                last = index
+            }
+            if (index == end - 1 || char in "。！？!?\n") {
+                if (first != -1) {
+                    out += TextSegment(out.size, text.substring(first, last + 1), SegmentType.NARRATION, "旁白", 1f, "引号外文本")
+                    first = -1
+                }
+            }
         }
     }
 

@@ -11,10 +11,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,15 +24,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.core.content.ContextCompat
@@ -173,7 +178,6 @@ import kotlinx.coroutines.withContext
 @Composable private fun ReaderContent(repo: LibraryRepository, book: Book, initial: AnalysisResult, back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("tts", Context.MODE_PRIVATE) }
     val readingPrefs = remember { context.getSharedPreferences("reader", Context.MODE_PRIVATE) }
     var result by remember { mutableStateOf(initial) }
     val playback by ReaderService.playback.collectAsStateWithLifecycle()
@@ -187,7 +191,17 @@ import kotlinx.coroutines.withContext
     var textSettings by remember { mutableStateOf(false) }
     var speedSettings by remember { mutableStateOf(false) }
     var fontSize by remember { mutableFloatStateOf(readingPrefs.getFloat("font_size",18f).coerceIn(14f,30f)) }
-    var tab by remember { mutableIntStateOf(0) }
+    var lineSpacing by remember {
+        mutableFloatStateOf(readingPrefs.getFloat("line_spacing", 1.75f).coerceIn(1.4f, 2.2f))
+    }
+    var palette by remember {
+        mutableStateOf(ReadingPalette.entries.firstOrNull { it.name == readingPrefs.getString("palette", null) }
+            ?: ReadingPalette.PAPER)
+    }
+    var menuVisible by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val chapters = remember(result.segments) { readerChapters(result.segments) }
+    val chapterIndices = remember(chapters) { chapters.mapTo(hashSetOf()) { it.index } }
     var options by remember { mutableStateOf(loadVoiceOptions(context)) }
     val rate = options.rate
     val pitch = options.pitch
@@ -199,7 +213,9 @@ import kotlinx.coroutines.withContext
     }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    BackHandler(onBack = back)
+    BackHandler {
+        if (tab != 0) tab = 0 else back()
+    }
 
     fun play() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -253,74 +269,222 @@ import kotlinx.coroutines.withContext
             if (!active && !scrolling && seekIndex == null) { selectedIndex = visible; withContext(Dispatchers.IO) { repo.savePosition(book.id, visible) } }
         }
     }
-    Scaffold(topBar = { CenterAlignedTopAppBar(title = { Text(book.title, maxLines = 1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleMedium) }, navigationIcon = { IconButton(back) { GlyphIcon(Glyph.BACK,"书架") } },
-        actions = { IconButton({tab=if(tab==0)1 else 0}) { GlyphIcon(if(tab==0) Glyph.PEOPLE else Glyph.TEXT,if(tab==0) "角色音色" else "返回阅读") } }) }) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize(),contentAlignment=Alignment.TopCenter) {
-        Column(Modifier.widthIn(max=720.dp).fillMaxSize()) {
-            if (tab == 0) {
-                Row(Modifier.padding(horizontal=24.dp),verticalAlignment = Alignment.CenterVertically) {
-                    Text("第 ${selectedIndex + 1} / ${result.segments.size} 段", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton({ follow = true; seekIndex = null }) { Text(if (follow) "跟随朗读" else "回到朗读处",style=MaterialTheme.typography.labelSmall) }
-                }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
-                    items(result.segments, key = { it.index }) { segment ->
-                        Text(segment.text, Modifier.fillMaxWidth().clickable {selectParagraph(segment.index)}.padding(horizontal = 26.dp, vertical = 12.dp), fontSize = fontSize.sp, lineHeight = (fontSize*1.95f).sp,
-                            color = if (segment.index == selectedIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-                if (playback.loading && active) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Surface(color=MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=12.dp)) {
-                    if(active&&playback.message.isNotBlank()) Text(playback.message,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall)
-                    LinearProgressIndicator(progress={if(result.segments.isEmpty())0f else(selectedIndex+1f)/result.segments.size},modifier=Modifier.fillMaxWidth().height(3.dp),trackColor=MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                        TextButton({openSettings()},Modifier.weight(1f),contentPadding=PaddingValues(0.dp)) { GlyphIcon(Glyph.SOUND,null,Modifier.size(16.dp));Spacer(Modifier.width(8.dp));Text(if(engine==ChineseVoiceFrontend.ENGINE) "中文音色 ${builtinSpeaker+1}" else "系统声音",style=MaterialTheme.typography.labelMedium);Spacer(Modifier.width(6.dp));GlyphIcon(Glyph.CHEVRON,null,Modifier.size(14.dp)) }
-                        TextButton({speedSettings=!speedSettings},Modifier.heightIn(min=48.dp)) {Text("倍速 ${"%.2f".format(rate)}×")}
-                    }
-                    if(speedSettings) Column(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            TextButton({applyRate(rate-.05f)},enabled=rate>.5f) {Text("减速")}
-                            Slider(rate,{options=options.copy(rate=it)},Modifier.weight(1f).semantics { contentDescription="朗读倍速" },valueRange=.5f..2.5f,
-                                onValueChangeFinished={applyRate(options.rate)})
-                            TextButton({applyRate(rate+.05f)},enabled=rate<2.5f) {Text("加速")}
+    Scaffold(
+        topBar = {
+            if (tab != 0 || menuVisible) {
+                CenterAlignedTopAppBar(
+                    title = { Text(book.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium) },
+                    navigationIcon = {
+                        IconButton({ if (tab == 0) back() else tab = 0 }) {
+                            GlyphIcon(Glyph.BACK, if (tab == 0) "书架" else "返回阅读")
                         }
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                            listOf(.75f,1f,1.25f,1.5f,2f).forEach { value ->
-                                TextButton({applyRate(value)},Modifier.heightIn(min=48.dp)) {Text("${value}×")}
+                    },
+                    actions = {
+                        if (tab == 0) {
+                            IconButton({ tab = 1 }) { GlyphIcon(Glyph.PEOPLE, "角色音色") }
+                            IconButton({ menuVisible = false }) { GlyphIcon(Glyph.CLOSE, "收起阅读菜单") }
+                        }
+                    }
+                )
+            }
+        }
+    ) { padding ->
+        Box(
+            Modifier.padding(padding).fillMaxSize()
+                .background(if (tab == 0) palette.paper else MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+                if (tab == 0) {
+                    if (result.segments.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("没有可阅读的正文", color = palette.muted)
+                        }
+                    } else LazyColumn(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        state = list,
+                        contentPadding = PaddingValues(top = 18.dp, bottom = 18.dp)
+                    ) {
+                        items(result.segments, key = { it.index }) { segment ->
+                            val isHeading = segment.index in chapterIndices
+                            val highlighted = segment.index == selectedIndex &&
+                                (playing || seekIndex != null || active && playback.loading)
+                            Text(
+                                segment.text,
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 24.dp)
+                                    .semantics { if (isHeading) heading() }
+                                    .background(if (highlighted) palette.highlight else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .combinedClickable(
+                                        onClickLabel = if (menuVisible) "隐藏阅读菜单" else "显示阅读菜单",
+                                        onLongClickLabel = "选择此段朗读",
+                                        onLongClick = {
+                                            selectParagraph(segment.index)
+                                            menuVisible = true
+                                        },
+                                        onClick = { menuVisible = !menuVisible }
+                                    )
+                                    .padding(horizontal = 7.dp, vertical = if (isHeading) 16.dp else 5.dp),
+                                fontSize = (if (isHeading) fontSize + 3f else fontSize).sp,
+                                lineHeight = (fontSize * lineSpacing).sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal,
+                                color = palette.ink
+                            )
+                        }
+                    }
+
+                    if (playback.loading && active) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (!menuVisible) {
+                        val percent = if (result.segments.isEmpty()) 0 else
+                            ((list.firstVisibleItemIndex + 1L) * 100 / result.segments.size).toInt().coerceIn(0, 100)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 21.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(book.title, Modifier.weight(1f).padding(start = 10.dp), color = palette.muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            TextButton(
+                                { menuVisible = true },
+                                modifier = Modifier.semantics { contentDescription = "阅读进度 $percent%，打开阅读菜单" },
+                                colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)
+                            ) { Text("$percent%", style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
+                    if (menuVisible) {
+                        Surface(color=MaterialTheme.colorScheme.surfaceContainer) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=12.dp)) {
+                                if(active&&playback.message.isNotBlank()) Text(playback.message,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall)
+                                LinearProgressIndicator(progress={if(result.segments.isEmpty())0f else(selectedIndex+1f)/result.segments.size},modifier=Modifier.fillMaxWidth().height(3.dp),trackColor=MaterialTheme.colorScheme.outlineVariant)
+                                Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    TextButton({openSettings()},Modifier.weight(1f),contentPadding=PaddingValues(0.dp)) { GlyphIcon(Glyph.SOUND,null,Modifier.size(16.dp));Spacer(Modifier.width(8.dp));Text(if(engine==ChineseVoiceFrontend.ENGINE) "中文音色 ${builtinSpeaker+1}" else "系统声音",style=MaterialTheme.typography.labelMedium);Spacer(Modifier.width(6.dp));GlyphIcon(Glyph.CHEVRON,null,Modifier.size(14.dp)) }
+                                    TextButton({speedSettings=!speedSettings},Modifier.heightIn(min=48.dp)) {Text("倍速 ${"%.2f".format(rate)}×")}
+                                }
+                                if(speedSettings) Column(Modifier.fillMaxWidth()) {
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                        TextButton({applyRate(rate-.05f)},enabled=rate>.5f) {Text("减速")}
+                                        Slider(rate,{options=options.copy(rate=it)},Modifier.weight(1f).semantics { contentDescription="朗读倍速" },valueRange=.5f..2.5f,
+                                            onValueChangeFinished={applyRate(options.rate)})
+                                        TextButton({applyRate(rate+.05f)},enabled=rate<2.5f) {Text("加速")}
+                                    }
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                        listOf(.75f,1f,1.25f,1.5f,2f).forEach { value ->
+                                            TextButton({applyRate(value)},Modifier.heightIn(min=48.dp)) {Text("${value}×")}
+                                        }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                                    IconButton({contents=true}){GlyphIcon(Glyph.LIST,"目录")}
+                                    IconButton({move(-1)},enabled=result.segments.isNotEmpty()){GlyphIcon(Glyph.PREVIOUS,"上一段")}
+                                    FilledIconButton({if(playing&&seekIndex==null)context.startService(Intent(context,ReaderService::class.java).setAction(ReaderService.ACTION_PAUSE))else play()},Modifier.size(56.dp),enabled=result.segments.isNotEmpty(),shape=RoundedCornerShape(28.dp)){GlyphIcon(if(playing&&seekIndex==null)Glyph.PAUSE else Glyph.PLAY,if(playing&&seekIndex==null)"暂停" else "播放")}
+                                    IconButton({move(1)},enabled=result.segments.isNotEmpty()){GlyphIcon(Glyph.NEXT,"下一段")}
+                                    IconButton({textSettings=true}){GlyphIcon(Glyph.TEXT,"阅读设置")}
+                                }
+                                if (active && !follow) {
+                                    TextButton(
+                                        { follow = true; seekIndex = null },
+                                        Modifier.align(Alignment.CenterHorizontally)
+                                    ) { Text("回到朗读处") }
+                                } else if (seekIndex != null) {
+                                    Text("已定位第 ${seekIndex!! + 1} 段", Modifier.align(Alignment.CenterHorizontally),
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                        IconButton({contents=true}){GlyphIcon(Glyph.LIST,"目录")}
-                        IconButton({move(-1)},enabled=result.segments.isNotEmpty()){GlyphIcon(Glyph.PREVIOUS,"上一段")}
-                        FilledIconButton({if(playing&&seekIndex==null)context.startService(Intent(context,ReaderService::class.java).setAction(ReaderService.ACTION_PAUSE))else play()},Modifier.size(56.dp),enabled=result.segments.isNotEmpty(),shape=RoundedCornerShape(28.dp)){GlyphIcon(if(playing&&seekIndex==null)Glyph.PAUSE else Glyph.PLAY,if(playing&&seekIndex==null)"暂停" else "播放")}
-                        IconButton({move(1)},enabled=result.segments.isNotEmpty()){GlyphIcon(Glyph.NEXT,"下一段")}
-                        IconButton({textSettings=true}){GlyphIcon(Glyph.TEXT,"文字设置")}
-                    }
-                    Text(if(seekIndex!=null)"已定位第 ${seekIndex!!+1} 段 · 点击播放继续" else if(playing)"点击正文段落，可立即从那里继续读" else "阅读进度已保留",Modifier.align(Alignment.CenterHorizontally).padding(top=4.dp),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                } else CharacterManager(book.id, result.characters, options, repo, {
+                    if (active && (playing || playback.loading)) context.startService(Intent(context, ReaderService::class.java).setAction(ReaderService.ACTION_PAUSE))
+                }) {
+                    scope.launch { result = withContext(Dispatchers.IO) { initial.copy(characters = repo.analysis(book.id).characters) } }
                 }
-                }
-            } else CharacterManager(book.id, result.characters, options, repo, {
-                if (active && (playing || playback.loading)) context.startService(Intent(context, ReaderService::class.java).setAction(ReaderService.ACTION_PAUSE))
-            }) {
-                scope.launch { result = withContext(Dispatchers.IO) { initial.copy(characters = repo.analysis(book.id).characters) } }
             }
-        }
         }
     }
     if (settings) VoiceSettingsScreen(options, { settings = false }, {
         options = it; saveVoiceOptions(context, it); settings = false
     })
-    if(contents) AlertDialog({contents=false},title={Text("段落导航")},confirmButton={TextButton({contents=false}){Text("关闭")}},text={
-        LazyColumn(Modifier.heightIn(max=420.dp)) { items(result.segments,key={it.index}) { segment ->
-            TextButton({selectParagraph(segment.index);contents=false}) {Text("${segment.index+1}. ${segment.text.take(36)}",maxLines=2,overflow=TextOverflow.Ellipsis)}
-        } }
-    })
-    if(textSettings) AlertDialog({textSettings=false},title={Text("阅读文字")},confirmButton={TextButton({textSettings=false}){Text("完成")}},text={Column {
-        Text("字号 ${fontSize.toInt()}")
-        Slider(fontSize,{fontSize=it;readingPrefs.edit().putFloat("font_size",it).apply()},valueRange=14f..30f)
-        Text("行距随字号同步调整。正文颜色只强调正在朗读或选中的段落。",style=MaterialTheme.typography.bodySmall)
-    }})
+    if (contents) {
+        val hasPreface = chapters.firstOrNull()?.index?.let { it > 0 } == true
+        val entries = when {
+            chapters.isEmpty() -> result.segments
+            hasPreface -> listOf(result.segments.first()) + chapters
+            else -> chapters
+        }
+        AlertDialog(
+            onDismissRequest = { contents = false },
+            title = { Text(if (chapters.isEmpty()) "段落导航" else "章节目录") },
+            confirmButton = { TextButton({ contents = false }) { Text("关闭") } },
+            text = {
+                val currentEntry = entries.indexOfLast { it.index <= list.firstVisibleItemIndex }
+                LazyColumn(
+                    Modifier.heightIn(max = 420.dp),
+                    state = rememberLazyListState(initialFirstVisibleItemIndex = currentEntry.coerceAtLeast(0))
+                ) {
+                    items(entries, key = { it.index }) { entry ->
+                        TextButton({
+                            contents = false
+                            menuVisible = false
+                            follow = false
+                            if (!active) seekIndex = null
+                            scope.launch { list.scrollToItem(entry.index) }
+                        }) {
+                            val label = when {
+                                chapters.isEmpty() -> "${entry.index + 1}. ${entry.text.take(36)}"
+                                hasPreface && entry.index == 0 -> "正文开头"
+                                else -> entry.text
+                            }
+                            Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        )
+    }
+    if (textSettings) {
+        AlertDialog(
+            onDismissRequest = { textSettings = false },
+            title = { Text("阅读设置") },
+            confirmButton = { TextButton({ textSettings = false }) { Text("完成") } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("纸面")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ReadingPalette.entries.forEach { choice ->
+                            FilterChip(
+                                selected = palette == choice,
+                                onClick = {
+                                    palette = choice
+                                    readingPrefs.edit().putString("palette", choice.name).apply()
+                                },
+                                label = { Text(choice.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = choice.paper,
+                                    labelColor = choice.ink,
+                                    selectedContainerColor = choice.highlight,
+                                    selectedLabelColor = choice.ink
+                                )
+                            )
+                        }
+                    }
+                    Text("字号 ${fontSize.toInt()}")
+                    Slider(
+                        fontSize, { fontSize = it },
+                        modifier = Modifier.semantics { contentDescription = "正文大小" },
+                        valueRange = 14f..30f,
+                        onValueChangeFinished = { readingPrefs.edit().putFloat("font_size", fontSize).apply() }
+                    )
+                    Text("行距 ${"%.2f".format(lineSpacing)}")
+                    Slider(
+                        lineSpacing, { lineSpacing = it },
+                        modifier = Modifier.semantics { contentDescription = "正文行距" },
+                        valueRange = 1.4f..2.2f,
+                        onValueChangeFinished = { readingPrefs.edit().putFloat("line_spacing", lineSpacing).apply() }
+                    )
+                }
+            }
+        )
+    }
 }
 
 @Composable private fun CharacterManager(bookId: Long, profiles: List<CharacterProfile>, options: VoiceOptions, repo: LibraryRepository, beforePreview: () -> Unit, changed: () -> Unit) {
